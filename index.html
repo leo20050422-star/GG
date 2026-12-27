@@ -1,0 +1,964 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>StoreSync Inventory</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Barlow+Semi+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky ops header (role / store / demo controls) → KPI strip → full-width cross-store stock matrix → transfer tracking (2fr) + smart suggestions (1fr) */
+:root{
+  --bg:#F1F4F3; --surface:#FFFFFF; --surface-2:#F6F8F7; --cur:#ECF5F2;
+  --line:#DCE3E0; --line-strong:#C3CEC9;
+  --fg:#15201C; --muted:#5B6A64; --faint:#8A9893;
+  --accent:#0E5F58; --accent-hover:#0A4D47; --accent-fg:#FFFFFF; --accent-soft:#E0EEEB; --accent-line:#A9CFC8;
+  --ok:#1D8A4B; --ok-soft:#E2F3E8;
+  --warn:#9A6410; --warn-dot:#E3A21A; --warn-soft:#FBF0D9;
+  --bad:#C3362B; --bad-soft:#FBE5E2;
+  --info:#2D5DA6; --info-soft:#E4ECF8;
+  --shadow:0 1px 2px rgba(20,35,30,.06),0 12px 32px rgba(20,35,30,.12);
+  --overlay:rgba(14,24,21,.45);
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-num:"Barlow Semi Condensed","Noto Sans TC",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F1513; --surface:#161E1B; --surface-2:#1B2521; --cur:#16302B;
+    --line:#283430; --line-strong:#3A4843;
+    --fg:#E4EBE8; --muted:#9AA9A3; --faint:#6E7D77;
+    --accent:#4DB6A9; --accent-hover:#68C7BB; --accent-fg:#06201C; --accent-soft:#143430; --accent-line:#2B5E57;
+    --ok:#4FC27F; --ok-soft:#14301F;
+    --warn:#E6B04F; --warn-dot:#E6B04F; --warn-soft:#33280F;
+    --bad:#F06A5E; --bad-soft:#3A1916;
+    --info:#86A9E6; --info-soft:#1A2740;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 14px 36px rgba(0,0,0,.45);
+    --overlay:rgba(0,0,0,.6);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F1513; --surface:#161E1B; --surface-2:#1B2521; --cur:#16302B;
+  --line:#283430; --line-strong:#3A4843;
+  --fg:#E4EBE8; --muted:#9AA9A3; --faint:#6E7D77;
+  --accent:#4DB6A9; --accent-hover:#68C7BB; --accent-fg:#06201C; --accent-soft:#143430; --accent-line:#2B5E57;
+  --ok:#4FC27F; --ok-soft:#14301F;
+  --warn:#E6B04F; --warn-dot:#E6B04F; --warn-soft:#33280F;
+  --bad:#F06A5E; --bad-soft:#3A1916;
+  --info:#86A9E6; --info-soft:#1A2740;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 14px 36px rgba(0,0,0,.45);
+  --overlay:rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface)}
+h1,h2,h3{margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.mono{font-family:var(--f-mono);font-size:12px;letter-spacing:.01em}
+.wrap{max-width:1320px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* ---------- header ---------- */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-block:12px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;min-width:0}
+.brand svg{flex:none}
+.brand h1{font-size:17px;font-weight:700;letter-spacing:.01em;line-height:1.2}
+.brand h1 span{font-family:var(--f-num);font-weight:600;color:var(--accent);margin-left:6px;font-size:18px}
+.brand p{margin:0;font-size:12px;color:var(--muted)}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.field-l{font-size:12px;color:var(--muted);margin-right:2px}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;padding:5px 12px;border-radius:6px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--line)}
+select,.input{height:36px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);padding:0 10px;font-size:13.5px}
+select{padding-right:28px}
+.demo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:5px 6px 5px 12px;border:1px dashed var(--line-strong);border-radius:10px;background:var(--surface-2)}
+.demo-tag{font-size:11px;letter-spacing:.12em;color:var(--faint);font-weight:700}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 13px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);font-size:13.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--faint)}
+.btn svg{width:15px;height:15px;flex:none}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn-ghost:hover{background:var(--surface);border-color:var(--line)}
+.btn-sm{height:30px;padding:0 10px;font-size:13px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+
+.sync{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pulse 2.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+/* ---------- page ---------- */
+main.wrap{padding-block:22px 48px;display:flex;flex-direction:column;gap:22px}
+.sec-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 16px;margin-bottom:12px}
+.sec-h h2{font-size:16px;font-weight:700}
+.sec-h p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpi{padding:16px 18px 15px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.kpi-l{font-size:12.5px;color:var(--muted);font-weight:500;display:flex;align-items:center;gap:6px}
+.kpi-v{display:flex;align-items:baseline;gap:6px;line-height:1}
+.kpi-v .big{font-family:var(--f-num);font-weight:600;font-size:42px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.kpi-v .unit{font-size:14px;color:var(--muted)}
+.kpi-s{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 12px;min-height:20px}
+.kpi-s b{font-weight:500;color:var(--fg)}
+.is-bad{color:var(--bad)}
+.is-warn{color:var(--warn)}
+.cmp{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 8px;font-size:11.5px;color:var(--muted);margin-top:2px}
+.cmp .bar{height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.cmp .bar i{display:block;height:100%;border-radius:3px}
+.cmp .v{font-family:var(--f-num);font-size:13px;color:var(--fg);text-align:right}
+
+/* alert banner */
+.alert{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border-radius:10px;background:var(--bad-soft);border:1px solid color-mix(in srgb,var(--bad) 30%,transparent);margin-bottom:12px}
+.alert .ic{width:28px;height:28px;border-radius:50%;background:var(--bad);color:var(--surface);display:grid;place-items:center;font-weight:700;flex:none;font-family:var(--f-num);font-size:16px}
+.alert .txt{flex:1 1 280px;min-width:0;font-size:13.5px}
+.alert .txt b{color:var(--bad)}
+
+/* toolbar */
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.search{position:relative;flex:1 1 240px;max-width:360px}
+.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--faint)}
+.search input{width:100%;padding-left:34px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.fchip:hover{border-color:var(--line-strong);color:var(--fg)}
+.fchip[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.fchip .cnt{font-family:var(--f-num);font-size:12px;background:var(--bad);color:var(--surface);border-radius:999px;padding:0 6px;line-height:17px}
+.legend{display:flex;gap:12px;margin-left:auto;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+
+/* matrix */
+.scroll{overflow-x:auto}
+table{border-collapse:separate;border-spacing:0;width:100%}
+.matrix{min-width:1040px}
+th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:10px 12px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+th.store,td.store{text-align:left;width:92px}
+th.cur,td.cur{background:var(--cur)}
+th.cur{color:var(--accent);font-weight:700}
+th .here{display:block;font-size:10.5px;font-weight:500;letter-spacing:.08em;color:var(--accent)}
+.pname{font-weight:500}
+.psku{color:var(--faint);display:block;margin-top:1px}
+.spec{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.spec .sz{font-family:var(--f-num);font-weight:600;font-size:14px;border:1px solid var(--line-strong);border-radius:5px;padding:0 6px;line-height:20px}
+.catl{font-size:11.5px;color:var(--faint);display:block}
+.safety{font-family:var(--f-num);font-size:15px;color:var(--muted)}
+.cell{display:inline-flex;align-items:center;gap:7px;font-family:var(--f-num);font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;min-width:44px}
+.cell.out b{color:var(--bad)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.dot.ok{background:var(--ok)}
+.dot.low{background:var(--warn-dot)}
+.dot.out{background:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 22%,transparent)}
+tr.r-out td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+tr.r-low td:first-child{box-shadow:inset 3px 0 0 var(--warn-dot)}
+tr.r-out td.cur{background:var(--bad-soft)}
+tr.r-low td.cur{background:var(--warn-soft)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;line-height:20px}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.chip.low{background:var(--warn-soft);color:var(--warn)}
+.chip.out{background:var(--bad-soft);color:var(--bad)}
+.chip.info{background:var(--info-soft);color:var(--info)}
+.chip.acc{background:var(--accent-soft);color:var(--accent)}
+.chip.mute{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.stcol{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.act{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.act .hint{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.empty{padding:36px 16px;text-align:center;color:var(--muted)}
+@keyframes flashOut{0%,40%{background:color-mix(in srgb,var(--bad) 28%,var(--surface))}100%{background:transparent}}
+@keyframes flashIn{0%,40%{background:color-mix(in srgb,var(--ok) 26%,var(--surface))}100%{background:transparent}}
+@keyframes flashWarn{0%,40%{background:color-mix(in srgb,var(--warn-dot) 30%,var(--surface))}100%{background:transparent}}
+tr.f-out td{animation:flashOut 2.2s ease-out}
+tr.f-in td{animation:flashIn 2.2s ease-out}
+tr.f-low td{animation:flashWarn 2.2s ease-out}
+
+/* lower grid */
+.lower{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:22px;align-items:start}
+.trk{min-width:760px}
+.trk td{padding:12px}
+.tid{font-weight:500;display:block;color:var(--fg)}
+.ttime{font-size:12px;color:var(--faint)}
+.route{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
+.route .me{font-weight:700;color:var(--accent)}
+.route svg{width:14px;height:14px;color:var(--faint)}
+.qty{font-family:var(--f-num);font-size:17px;font-weight:600}
+.stbtn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 6px 3px 11px;font-size:12.5px;font-weight:500;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.stbtn svg{width:14px;height:14px}
+.stbtn.s0{background:var(--warn-soft);color:var(--warn);border-color:color-mix(in srgb,var(--warn-dot) 45%,transparent)}
+.stbtn.s1{background:var(--info-soft);color:var(--info);border-color:color-mix(in srgb,var(--info) 35%,transparent)}
+.stbtn:hover{filter:brightness(.97);box-shadow:0 0 0 3px var(--surface-2)}
+.stbtn .next{font-size:11.5px;opacity:.8;border-left:1px solid currentColor;padding-left:6px;margin-left:2px}
+.stdone{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ok);font-weight:500;padding:3px 0}
+.prog{display:flex;gap:3px;margin-top:6px;width:120px}
+.prog i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.prog i.on{background:var(--accent)}
+.src-tag{font-size:11px;color:var(--accent);font-weight:500}
+.trk-foot{padding:10px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+
+.sugg{display:flex;flex-direction:column}
+.sg{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:9px}
+.sg:last-child{border-bottom:0}
+.sg-top{display:flex;flex-wrap:wrap;gap:6px}
+.sg p{margin:0;font-size:13.5px;line-height:1.65}
+.sg p q{quotes:"『" "』";font-weight:500}
+.sg-flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;background:var(--surface-2);border-radius:8px;padding:8px 10px}
+.sg-flow .st{font-size:12px;color:var(--muted);line-height:1.35}
+.sg-flow .st b{display:block;color:var(--fg);font-size:13px}
+.sg-flow .st .num{font-size:15px;font-weight:600}
+.sg-flow .mid{text-align:center;font-family:var(--f-num);font-weight:700;color:var(--accent);font-size:15px;line-height:1.1}
+.sg-flow .mid small{display:block;font-family:var(--f-body);font-weight:400;font-size:11px;color:var(--muted)}
+.sg-flow .st:last-child{text-align:right}
+.sg-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sg-foot .gain{font-size:12px;color:var(--muted)}
+
+/* modal */
+.overlay{position:fixed;inset:0;background:var(--overlay);z-index:50;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.modal{background:var(--surface);border-radius:14px;box-shadow:var(--shadow);width:min(640px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
+.modal.sm{width:min(460px,100%)}
+.m-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+.m-h h3{font-size:16px}
+.m-h p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+.x{border:0;background:transparent;cursor:pointer;color:var(--muted);width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none}
+.x:hover{background:var(--surface-2)}
+.m-b{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:16px}
+.m-f{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.lbl{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px;display:block}
+.pinfo{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
+.pinfo .n{font-weight:700;font-size:15px}
+.pinfo .to{text-align:right;font-size:12px;color:var(--muted)}
+.pinfo .to b{display:block;font-size:14px;color:var(--fg)}
+.srcs{display:flex;flex-direction:column;gap:8px}
+.src{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.src:hover{border-color:var(--line-strong)}
+.src:has(input:checked){border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
+.src.dis{opacity:.5;cursor:not-allowed}
+.src input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.src .nm{font-weight:500;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.src .meta{grid-column:2;font-size:12px;color:var(--muted)}
+.src .stk{grid-row:1/3;grid-column:3;text-align:right}
+.src .stk .cell{font-size:22px}
+.src .stk small{display:block;font-size:11px;color:var(--muted)}
+.row2{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+.stepper{display:inline-flex;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden;height:38px}
+.stepper button{width:36px;border:0;background:var(--surface-2);cursor:pointer;font-size:18px}
+.stepper input{width:64px;border:0;border-left:1px solid var(--line);border-right:1px solid var(--line);text-align:center;font-family:var(--f-num);font-size:18px;font-weight:600;background:var(--surface)}
+.qhint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+.qhint .w{color:var(--warn)}
+.qhint .e{color:var(--bad)}
+.methods{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mth{border:1px solid var(--line);border-radius:10px;padding:9px 11px;cursor:pointer;display:flex;gap:8px;align-items:flex-start}
+.mth:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.mth input{accent-color:var(--accent);margin:3px 0 0}
+.mth b{display:block;font-size:13.5px;font-weight:500}
+.mth span{font-size:12px;color:var(--muted)}
+.cust{margin-top:8px}
+.cust .input{width:100%}
+.sale-info{padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sale-info .cell{font-size:26px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid2 select{width:100%}
+
+/* toast */
+.toasts{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:60;display:flex;flex-direction:column;gap:8px;width:min(400px,calc(100% - 32px))}
+.toast{display:flex;align-items:flex-start;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 12px;box-shadow:var(--shadow);font-size:13.5px;animation:tin .25s ease-out}
+.toast .td{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none}
+.t-ok .td{background:var(--ok)}
+.t-warn .td{background:var(--warn-dot)}
+.t-bad .td{background:var(--bad)}
+.t-info .td{background:var(--info)}
+.t-bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}
+.toast .tm{flex:1;min-width:0}
+.toast .btn{margin-left:auto}
+@keyframes tin{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+
+@media (max-width:1100px){.lower{grid-template-columns:1fr}}
+@media (max-width:960px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){
+  .kpis{grid-template-columns:1fr}
+  .kpi-v .big{font-size:36px}
+  .methods,.grid2,.row2{grid-template-columns:1fr}
+  .legend{margin-left:0}
+  .search{max-width:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8.5 12.5h13.5l-3.2-3.2M23.5 19.5H10l3.2 3.2" stroke="var(--accent-fg)" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div>
+        <h1>跨門市即時庫存與調貨協作<span>StoreSync Inventory</span></h1>
+        <p class="sync"><i class="pulse"></i>4 間門市即時同步中 · 最後更新 <span id="syncAt" class="num">--:--:--</span></p>
+      </div>
+    </div>
+    <div class="ctl">
+      <span class="field-l">登入角色</span>
+      <div class="seg" role="group" aria-label="登入角色">
+        <button type="button" id="roleClerk" data-role="clerk" aria-pressed="true">門市店員（板橋店）</button>
+        <button type="button" id="roleMgr" data-role="mgr" aria-pressed="false">區域店長</button>
+      </div>
+      <label class="field-l" for="storeSel">目前門市</label>
+      <select id="storeSel"></select>
+    </div>
+    <div class="demo" aria-label="示範控制">
+      <span class="demo-tag">DEMO</span>
+      <button type="button" class="btn btn-sm" id="btnSale">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3h1.7l1.6 7.2h6.4l1.3-5H5"/><circle cx="6.6" cy="13" r="1"/><circle cx="11.4" cy="13" r="1"/></svg>
+        模擬現場售出（扣庫存）
+      </button>
+      <button type="button" class="btn btn-sm btn-ghost" id="btnReset">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8"/><path d="M2.5 2.2v3h3"/></svg>
+        一鍵重設示範資料
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" aria-label="營運總覽">
+    <div class="panel kpi">
+      <div class="kpi-l" id="k1l">本店缺貨／低庫存品項數</div>
+      <div class="kpi-v"><span class="big" id="k1v">0</span><span class="unit">項</span></div>
+      <div class="kpi-s" id="k1s"></div>
+    </div>
+    <div class="panel kpi">
+      <div class="kpi-l">平均跨店查貨與調貨時間</div>
+      <div class="kpi-v"><span class="big" id="k2v">28</span><span class="unit">秒</span></div>
+      <div class="cmp" id="k2c"></div>
+    </div>
+    <div class="panel kpi">
+      <div class="kpi-l" id="k3l">進行中跨店調貨單</div>
+      <div class="kpi-v"><span class="big" id="k3v">0</span><span class="unit">張</span></div>
+      <div class="kpi-s" id="k3s"></div>
+    </div>
+    <div class="panel kpi">
+      <div class="kpi-l">滯銷再分配建議數</div>
+      <div class="kpi-v"><span class="big" id="k4v">0</span><span class="unit">筆</span></div>
+      <div class="kpi-s" id="k4s"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="mxTitle">
+    <div class="sec-h">
+      <div>
+        <h2 id="mxTitle">跨門市即時庫存查詢</h2>
+        <p>燈號依各商品安全庫存門檻判定；本店欄位以底色標示，缺貨或庫存偏低且他店有貨時可直接一鍵調貨。</p>
+      </div>
+    </div>
+    <div id="alertBox"></div>
+    <div class="panel">
+      <div class="tools">
+        <div class="search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          <input class="input" id="q" type="search" placeholder="搜尋商品名稱或 SKU（例：外套、SHO-1102）" autocomplete="off">
+        </div>
+        <div class="chips" role="group" aria-label="分類篩選" id="chips"></div>
+        <div class="legend" aria-hidden="true">
+          <span><i class="dot ok"></i>充足</span><span><i class="dot low"></i>庫存偏低</span><span><i class="dot out"></i>缺貨</span>
+        </div>
+      </div>
+      <div class="scroll">
+        <table class="matrix">
+          <thead><tr id="mxHead"></tr></thead>
+          <tbody id="mxBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <div class="lower">
+    <section aria-labelledby="trkTitle">
+      <div class="sec-h">
+        <div>
+          <h2 id="trkTitle">跨店調貨追蹤清單</h2>
+          <p id="trkSub">點擊狀態徽章即可推進流程：待確認 → 配送中 → 已入庫</p>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="scroll">
+          <table class="trk">
+            <thead><tr><th>調貨單號</th><th>商品／規格</th><th>調出 → 調入</th><th>數量</th><th>取貨方式</th><th>狀態（點擊推進）</th></tr></thead>
+            <tbody id="trkBody"></tbody>
+          </table>
+        </div>
+        <div class="trk-foot">出貨確認時自動扣除調出店庫存；狀態變為「已入庫」時，調入門市庫存自動加上調入數量。宅配訂單直送顧客，不計入門市庫存。</div>
+      </div>
+    </section>
+
+    <section aria-labelledby="sgTitle">
+      <div class="sec-h">
+        <div>
+          <h2 id="sgTitle">智慧調貨與滯銷預警</h2>
+          <p>規則：庫存 ≥ 安全量 2 倍且近 14 天銷量 ≤ 1 件，媒合缺貨／庫存偏低門市</p>
+        </div>
+      </div>
+      <div class="panel sugg" id="sgBody"></div>
+    </section>
+  </div>
+</main>
+
+<!-- 一鍵調貨 -->
+<div class="overlay" id="tmOv" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+    <div class="m-h">
+      <div><h3 id="tmTitle">一鍵調貨申請</h3><p>系統已帶入缺貨商品與目前門市，請選擇調出店與數量</p></div>
+      <button type="button" class="x" data-close aria-label="關閉"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <form class="m-b" id="tmForm" novalidate>
+      <div class="pinfo" id="tmInfo"></div>
+      <div>
+        <span class="lbl">選擇調出門市（依庫存餘裕、滯銷程度與距離排序）</span>
+        <div class="srcs" id="tmSrcs"></div>
+      </div>
+      <div class="row2">
+        <div>
+          <label class="lbl" for="tmQty">調貨數量</label>
+          <div class="stepper">
+            <button type="button" id="tmMinus" aria-label="減少">−</button>
+            <input id="tmQty" type="number" inputmode="numeric" min="1" value="1">
+            <button type="button" id="tmPlus" aria-label="增加">+</button>
+          </div>
+        </div>
+        <div class="qhint" id="tmHint"></div>
+      </div>
+      <div>
+        <span class="lbl">取貨方式</span>
+        <div class="methods">
+          <label class="mth"><input type="radio" name="tmMethod" id="tmM1" value="store" checked><div><b>調入本店</b><span id="tmM1s">貨到本店上架或保留給顧客</span></div></label>
+          <label class="mth"><input type="radio" name="tmMethod" id="tmM2" value="home"><div><b>直接宅配給顧客</b><span>由調出店出貨，1–2 天送達</span></div></label>
+        </div>
+        <div class="cust" id="tmCust" hidden>
+          <label class="lbl" for="tmCustName">顧客稱呼（選填）</label>
+          <input class="input" id="tmCustName" type="text" maxlength="20" placeholder="例：林先生">
+        </div>
+      </div>
+    </form>
+    <div class="m-f">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="submit" form="tmForm" class="btn btn-primary" id="tmSubmit">送出調貨單</button>
+    </div>
+  </div>
+</div>
+
+<!-- 模擬售出 -->
+<div class="overlay" id="saleOv" hidden>
+  <div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="saleTitle">
+    <div class="m-h">
+      <div><h3 id="saleTitle">模擬現場售出</h3><p id="saleSub">選擇商品與規格，目前門市庫存將減 1</p></div>
+      <button type="button" class="x" data-close aria-label="關閉"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="m-b">
+      <div class="grid2">
+        <div><label class="lbl" for="saleP">商品</label><select id="saleP"></select></div>
+        <div><label class="lbl" for="saleV">顏色／尺寸</label><select id="saleV"></select></div>
+      </div>
+      <div class="sale-info" id="saleInfo"></div>
+    </div>
+    <div class="m-f">
+      <button type="button" class="btn" data-close>關閉</button>
+      <button type="button" class="btn btn-primary" id="saleGo">售出 1 件</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const STORES=[{id:'BQ',name:'板橋店'},{id:'XP',name:'新埔店'},{id:'XM',name:'西門店'},{id:'TS',name:'淡水店'}];
+const SN=id=>STORES.find(s=>s.id===id).name;
+const DIST={BQ:{XP:1.8,XM:6.4,TS:27.5},XP:{BQ:1.8,XM:5.1,TS:26.3},XM:{BQ:6.4,XP:5.1,TS:22.8},TS:{BQ:27.5,XP:26.3,XM:22.8}};
+const dist=(a,b)=>a===b?0:DIST[a][b];
+const CAT={top:'上衣／外套',acc:'鞋履／配件'};
+const STEPS={store:['待確認','配送中','已入庫'],home:['待確認','配送中','已送達顧客']};
+const TRAD_SEC=600;
+
+const today=new Date(), yday=new Date(today.getTime()-864e5);
+const MMDD=pad(today.getMonth()+1)+pad(today.getDate());
+const YMMDD=pad(yday.getMonth()+1)+pad(yday.getDate());
+
+/* 示範資料：stock 為各店即時庫存，sales 為近 14 天銷量 */
+const SEED={
+  items:[
+    {sku:'TOP-0412-BK-M',pid:'TOP-0412',name:'經典防風外套',cat:'top',color:'黑',size:'M',safety:3,stock:{BQ:2,XP:5,XM:4,TS:6},sales:{BQ:9,XP:6,XM:7,TS:3}},
+    {sku:'TOP-0412-BK-L',pid:'TOP-0412',name:'經典防風外套',cat:'top',color:'黑',size:'L',safety:3,stock:{BQ:0,XP:3,XM:1,TS:8},sales:{BQ:11,XP:5,XM:6,TS:0}},
+    {sku:'TOP-0233-KH-M',pid:'TOP-0233',name:'輕量羽絨背心',cat:'top',color:'卡其',size:'M',safety:3,stock:{BQ:7,XP:2,XM:0,TS:5},sales:{BQ:6,XP:7,XM:8,TS:4}},
+    {sku:'TOP-0518-WH-M',pid:'TOP-0518',name:'牛津長袖襯衫',cat:'top',color:'白',size:'M',safety:3,stock:{BQ:6,XP:6,XM:3,TS:4},sales:{BQ:7,XP:5,XM:6,TS:3}},
+    {sku:'TOP-0518-WH-L',pid:'TOP-0518',name:'牛津長袖襯衫',cat:'top',color:'白',size:'L',safety:3,stock:{BQ:1,XP:0,XM:5,TS:2},sales:{BQ:8,XP:6,XM:4,TS:2}},
+    {sku:'TOP-0607-GY-L',pid:'TOP-0607',name:'重磅素面大學T',cat:'top',color:'麻灰',size:'L',safety:3,stock:{BQ:9,XP:1,XM:0,TS:12},sales:{BQ:6,XP:7,XM:9,TS:1}},
+    {sku:'SHO-1102-WH-25',pid:'SHO-1102',name:'復古慢跑鞋',cat:'acc',color:'白',size:'25',safety:2,stock:{BQ:0,XP:4,XM:2,TS:1},sales:{BQ:7,XP:5,XM:4,TS:2}},
+    {sku:'SHO-1102-WH-26',pid:'SHO-1102',name:'復古慢跑鞋',cat:'acc',color:'白',size:'26',safety:2,stock:{BQ:3,XP:2,XM:0,TS:3},sales:{BQ:5,XP:4,XM:6,TS:2}},
+    {sku:'SHO-1315-BK-24',pid:'SHO-1315',name:'防潑水短靴',cat:'acc',color:'黑',size:'24',safety:2,stock:{BQ:1,XP:0,XM:3,TS:2},sales:{BQ:4,XP:5,XM:3,TS:2}},
+    {sku:'ACC-2201-IV-F',pid:'ACC-2201',name:'帆布托特包',cat:'acc',color:'米白',size:'F',safety:3,stock:{BQ:15,XP:0,XM:1,TS:4},sales:{BQ:0,XP:9,XM:6,TS:3}},
+    {sku:'ACC-2310-WR-F',pid:'ACC-2310',name:'羊毛混紡圍巾',cat:'acc',color:'酒紅',size:'F',safety:2,stock:{BQ:4,XP:3,XM:6,TS:0},sales:{BQ:5,XP:3,XM:4,TS:6}}
+  ],
+  transfers:[
+    {id:`TR-${MMDD}-001`,created:'今日 09:12',sku:'SHO-1102-WH-25',from:'XP',to:'BQ',qty:2,method:'store',customer:'',status:1,origin:'manual'},
+    {id:`TR-${MMDD}-002`,created:'今日 10:05',sku:'TOP-0233-KH-M',from:'BQ',to:'XM',qty:2,method:'store',customer:'',status:0,origin:'manual'},
+    {id:`TR-${MMDD}-003`,created:'今日 10:41',sku:'TOP-0518-WH-L',from:'XM',to:'BQ',qty:1,method:'home',customer:'陳小姐',status:0,origin:'manual'},
+    {id:`TR-${YMMDD}-014`,created:'昨日 16:40',sku:'TOP-0412-BK-M',from:'TS',to:'XP',qty:2,method:'store',customer:'',status:2,origin:'smart'}
+  ],
+  times:[26,31,24,29,30],
+  seq:4,
+  dismissed:[]
+};
+
+let S, ui;
+function reset(){
+  S=JSON.parse(JSON.stringify(SEED));
+  ui={role:'clerk',store:'BQ',q:'',filter:'all',flash:{},flashT:null};
+}
+const item=sku=>S.items.find(i=>i.sku===sku);
+const status=(it,st)=>{const n=it.stock[st];return n===0?'out':n<=it.safety?'low':'ok';};
+const ST_LABEL={ok:'充足',low:'庫存偏低',out:'缺貨'};
+const specTxt=it=>`${it.color} / ${it.size}`;
+const fullName=it=>`${it.name} ${it.color} ${it.size}`;
+const inScope=t=>ui.role==='mgr'||t.from===ui.store||t.to===ui.store;
+
+function inbound(it,st){
+  return S.transfers.filter(t=>t.sku===it.sku&&t.to===st&&t.method==='store'&&t.status<2).reduce((a,t)=>a+t.qty,0);
+}
+function rankSources(it,to){
+  return STORES.filter(s=>s.id!==to).map(s=>{
+    const stock=it.stock[s.id], d=dist(to,s.id), sales=it.sales[s.id];
+    const slow=sales<=1&&stock>it.safety;
+    const score=stock===0?-999:(stock-it.safety)*1.5-d*0.15+(slow?3:0);
+    return {id:s.id,stock,d,sales,slow,score};
+  }).sort((a,b)=>b.score-a.score);
+}
+function canTransfer(it,st){
+  return status(it,st)!=='ok'&&STORES.some(s=>s.id!==st&&it.stock[s.id]>0);
+}
+function suggestions(){
+  const out=[];
+  S.items.forEach(it=>{
+    STORES.forEach(src=>{
+      const s=it.stock[src.id];
+      if(s<it.safety*2||it.sales[src.id]>1) return;
+      const targets=STORES.filter(t=>t.id!==src.id&&it.stock[t.id]<=it.safety
+        &&!S.dismissed.includes(`${it.sku}|${src.id}|${t.id}`)
+        &&!S.transfers.some(tr=>tr.sku===it.sku&&tr.to===t.id&&tr.status<2));
+      if(!targets.length) return;
+      targets.sort((a,b)=>it.stock[a.id]-it.stock[b.id]||dist(src.id,a.id)-dist(src.id,b.id));
+      const t=targets[0];
+      const qty=Math.max(1,Math.min(Math.floor(s/2),s-it.safety,it.safety+1-it.stock[t.id]));
+      out.push({it,from:src.id,to:t.id,qty});
+    });
+  });
+  const mine=x=>(x.to===ui.store||x.from===ui.store)?0:1;
+  return out.sort((a,b)=>mine(a)-mine(b)||a.it.stock[a.to]-b.it.stock[b.to]);
+}
+function salesTxt(n){return n===0?'近 14 天零銷售':`近 14 天僅售 ${n} 件`;}
+function eta(d,method){
+  if(method==='home') return '宅配 1–2 天送達';
+  if(d<3) return '門市互送 約 1 小時';
+  if(d<10) return '同城物流 約 3 小時';
+  return '物流車 次日上午到店';
+}
+function hhmm(){const d=new Date();return `${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+function newId(){S.seq+=1;return `TR-${MMDD}-${pad(S.seq).padStart(3,'0')}`;}
+
+/* ---------------- render ---------------- */
+const ICON_ARROW='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5"/></svg>';
+const ICON_SWAP='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h10l-2.5-2.5M13.5 10.5h-10l2.5 2.5"/></svg>';
+
+function renderHeader(){
+  $('#roleClerk').textContent=`門市店員（${SN(ui.store)}）`;
+  $('#roleClerk').setAttribute('aria-pressed',ui.role==='clerk');
+  $('#roleMgr').setAttribute('aria-pressed',ui.role==='mgr');
+  $('#storeSel').value=ui.store;
+  const d=new Date();
+  $('#syncAt').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderKPIs(){
+  const st=ui.store;
+  const outs=S.items.filter(i=>status(i,st)==='out'), lows=S.items.filter(i=>status(i,st)==='low');
+  $('#k1l').textContent=`${SN(st)}缺貨／低庫存品項數`;
+  const k1=outs.length+lows.length;
+  $('#k1v').textContent=k1;
+  $('#k1v').className='big'+(outs.length?' is-bad':k1?' is-warn':'');
+  $('#k1s').innerHTML=`<span><i class="dot out"></i> 缺貨 <b class="num">${outs.length}</b></span><span><i class="dot low"></i> 庫存偏低 <b class="num">${lows.length}</b></span><span>共 ${S.items.length} 個 SKU</span>`;
+
+  const avg=Math.round(S.times.reduce((a,b)=>a+b,0)/S.times.length);
+  $('#k2v').textContent=avg;
+  const pct=Math.max(3,avg/TRAD_SEC*100);
+  const save=Math.round((1-avg/TRAD_SEC)*100);
+  $('#k2c').innerHTML=`<span>StoreSync</span><span class="bar"><i style="width:${pct}%;background:var(--accent)"></i></span><span class="v">${avg} 秒</span>
+    <span>電話／群組</span><span class="bar"><i style="width:100%;background:var(--faint)"></i></span><span class="v">10 分鐘</span>
+    <span style="grid-column:1/-1">每單節省 <b style="color:var(--accent)">${save}%</b> · 依 ${S.times.length} 筆調貨單計算</span>`;
+
+  const act=S.transfers.filter(t=>t.status<2&&inScope(t));
+  $('#k3l').textContent=ui.role==='mgr'?'進行中跨店調貨單（全區）':`進行中跨店調貨單（${SN(st)}相關）`;
+  $('#k3v').textContent=act.length;
+  const p0=act.filter(t=>t.status===0).length, p1=act.filter(t=>t.status===1).length;
+  $('#k3s').innerHTML=`<span class="chip low">待確認 ${p0}</span><span class="chip info">配送中 ${p1}</span>`;
+
+  const sg=suggestions();
+  $('#k4v').textContent=sg.length;
+  const units=sg.reduce((a,x)=>a+x.qty,0);
+  $('#k4s').innerHTML=sg.length?`<span>可釋出滯銷庫存 <b class="num">${units}</b> 件至缺貨門市</span>`:'<span>目前無滯銷可調撥品項</span>';
+}
+
+function renderAlert(){
+  const st=ui.store;
+  const outs=S.items.filter(i=>status(i,st)==='out'&&canTransfer(i,st));
+  if(!outs.length){$('#alertBox').innerHTML='';return;}
+  const names=outs.slice(0,3).map(i=>`「${esc(fullName(i))}」`).join('、')+(outs.length>3?` 等 ${outs.length} 項`:'');
+  $('#alertBox').innerHTML=`<div class="alert" role="status"><span class="ic">!</span>
+    <div class="txt"><b>${SN(st)}目前有 ${outs.length} 項缺貨</b>：${names}。鄰近分店仍有庫存，可立即發起調貨，不必再打電話問貨。</div>
+    ${ui.filter!=='alert'?'<button type="button" class="btn btn-sm" data-act="showAlert">只看缺貨／庫存偏低</button>':''}</div>`;
+}
+
+function renderChips(){
+  const st=ui.store;
+  const n=S.items.filter(i=>status(i,st)!=='ok').length;
+  const opts=[['all','全部'],['top','上衣／外套'],['acc','鞋履／配件'],['alert','僅看本店缺貨／庫存偏低']];
+  $('#chips').innerHTML=opts.map(([k,l])=>`<button type="button" class="fchip" data-filter="${k}" aria-pressed="${ui.filter===k}">${l}${k==='alert'&&n?`<span class="cnt">${n}</span>`:''}</button>`).join('');
+}
+
+function renderMatrix(){
+  const st=ui.store;
+  $('#mxHead').innerHTML=`<th>商品／SKU</th><th>規格</th><th>安全庫存</th>`+
+    STORES.map(s=>`<th class="store${s.id===st?' cur':''}">${s.id===st?'<span class="here">目前門市</span>':''}${s.name}${s.id!==st?`<span class="catl">${dist(st,s.id)} km</span>`:''}</th>`).join('')+
+    `<th>本店狀態</th><th>調貨</th>`;
+  const q=ui.q.trim().toLowerCase();
+  const rows=S.items.filter(it=>{
+    if(ui.filter==='top'&&it.cat!=='top') return false;
+    if(ui.filter==='acc'&&it.cat!=='acc') return false;
+    if(ui.filter==='alert'&&status(it,st)==='ok') return false;
+    if(!q) return true;
+    return (it.name+' '+it.sku+' '+it.color+' '+it.size+' '+CAT[it.cat]).toLowerCase().includes(q);
+  });
+  if(!rows.length){
+    $('#mxBody').innerHTML=`<tr><td colspan="${5+STORES.length}" class="empty">找不到符合${q?`「${esc(ui.q)}」`:'此篩選'}的商品。可試試 SKU 編號，例如 TOP-0412，或切回「全部」。</td></tr>`;
+    return;
+  }
+  $('#mxBody').innerHTML=rows.map(it=>{
+    const s=status(it,st);
+    const cells=STORES.map(x=>{
+      const k=status(it,x.id);
+      return `<td class="store${x.id===st?' cur':''}"><span class="cell ${k}" title="${x.name}：${ST_LABEL[k]}"><i class="dot ${k}" aria-hidden="true"></i><b>${it.stock[x.id]}</b></span></td>`;
+    }).join('');
+    const inb=inbound(it,st);
+    let act='<span class="catl">—</span>';
+    if(canTransfer(it,st)){
+      const best=rankSources(it,st)[0];
+      act=`<div class="act"><button type="button" class="btn btn-sm btn-primary" data-act="transfer" data-sku="${it.sku}">${ICON_SWAP}一鍵調貨</button><span class="hint">建議：${SN(best.id)} ${best.stock} 件 · ${best.d} km</span></div>`;
+    }else if(s!=='ok'){
+      act='<span class="chip mute">全區無庫存</span>';
+    }
+    const fl=ui.flash[it.sku]?` f-${ui.flash[it.sku]}`:'';
+    return `<tr class="r-${s}${fl}" id="row-${it.sku}">
+      <td><span class="pname">${esc(it.name)}</span><span class="psku mono">${it.sku}</span></td>
+      <td><span class="spec">${esc(it.color)}<span class="sz">${esc(it.size)}</span></span><span class="catl">${CAT[it.cat]}</span></td>
+      <td><span class="safety">≤ ${it.safety}</span></td>
+      ${cells}
+      <td><div class="stcol"><span class="chip ${s}"><i class="dot ${s}" aria-hidden="true"></i>${ST_LABEL[s]}</span>${inb?`<span class="chip info">在途 +${inb}</span>`:''}</div></td>
+      <td>${act}</td></tr>`;
+  }).join('');
+}
+
+function renderTransfers(){
+  const list=S.transfers.filter(inScope);
+  $('#trkSub').textContent=(ui.role==='mgr'?'區域店長檢視：全區調貨單。':`門市店員檢視：與${SN(ui.store)}相關的調貨單。`)+'點擊狀態徽章即可推進流程。';
+  if(!list.length){
+    $('#trkBody').innerHTML=`<tr><td colspan="6" class="empty">目前沒有與${SN(ui.store)}相關的調貨單。從上方庫存矩陣點「一鍵調貨」即可建立。</td></tr>`;
+    return;
+  }
+  $('#trkBody').innerHTML=list.map(t=>{
+    const it=item(t.sku), steps=STEPS[t.method];
+    const nm=s=>s===ui.store?`<span class="me">${SN(s)}</span>`:SN(s);
+    let st;
+    if(t.status<2){
+      const nextLabel=t.status===0?'確認出貨':(t.method==='home'?'確認送達':'確認入庫');
+      st=`<button type="button" class="stbtn s${t.status}" data-act="advance" data-id="${t.id}" title="點擊推進至：${steps[t.status+1]}">${steps[t.status]}<span class="next">${nextLabel}</span>${ICON_ARROW}</button>`;
+    }else{
+      st=`<span class="stdone"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>${steps[2]}</span>`;
+    }
+    const prog=`<div class="prog" aria-hidden="true">${[0,1,2].map(i=>`<i class="${i<=t.status?'on':''}"></i>`).join('')}</div>`;
+    const method=t.method==='store'?'<span class="chip info">調入門市</span>':`<span class="chip acc">宅配給顧客</span>${t.customer?`<span class="catl">${esc(t.customer)}</span>`:''}`;
+    return `<tr id="tr-${t.id}"${ui.flash[t.id]?` class="f-in"`:''}>
+      <td><span class="tid mono">${t.id}</span><span class="ttime">${t.created}</span>${t.origin==='smart'?'<span class="src-tag"> · 智慧建議</span>':''}</td>
+      <td><span class="pname">${esc(it.name)}</span><span class="catl">${esc(specTxt(it))} · <span class="mono">${it.sku}</span></span></td>
+      <td><span class="route">${nm(t.from)}${ICON_ARROW}${t.method==='home'?`顧客（${SN(t.to)}單）`:nm(t.to)}</span><span class="catl">${dist(t.from,t.to)} km · ${eta(dist(t.from,t.to),t.method)}</span></td>
+      <td><span class="qty">${t.qty}</span> <span class="catl" style="display:inline">件</span></td>
+      <td>${method}</td>
+      <td>${st}${prog}</td></tr>`;
+  }).join('');
+}
+
+function renderSuggestions(){
+  const sg=suggestions();
+  if(!sg.length){
+    $('#sgBody').innerHTML='<div class="empty">目前沒有符合條件的滯銷再分配建議。系統會在庫存或銷量變動時重新偵測。</div>';
+    return;
+  }
+  $('#sgBody').innerHTML=sg.slice(0,3).map((x,i)=>{
+    const it=x.it, ts=status(it,x.to), after=it.stock[x.to]+x.qty;
+    const tLabel=ts==='out'?'缺貨中':'庫存偏低';
+    return `<div class="sg">
+      <div class="sg-top"><span class="chip warn low">滯銷 · ${SN(x.from)}</span><span class="chip ${ts}">${tLabel} · ${SN(x.to)}</span>${(x.to===ui.store||x.from===ui.store)?'<span class="chip acc">與本店相關</span>':''}</div>
+      <p>${SN(x.from)}<q>${esc(fullName(it))}</q>${salesTxt(it.sales[x.from])}且庫存 ${it.stock[x.from]} 件，建議調撥 <b>${x.qty} 件</b>至${tLabel}的${SN(x.to)}。</p>
+      <div class="sg-flow">
+        <div class="st"><b>${SN(x.from)}</b><span class="num">${it.stock[x.from]}</span> → <span class="num">${it.stock[x.from]-x.qty}</span> 件</div>
+        <div class="mid">+${x.qty}<small>${dist(x.from,x.to)} km</small></div>
+        <div class="st"><b>${SN(x.to)}</b><span class="num">${it.stock[x.to]}</span> → <span class="num">${after}</span> 件</div>
+      </div>
+      <div class="sg-foot"><span class="gain">回補後高於安全庫存 ${it.safety} 件 · ${eta(dist(x.from,x.to),'store')}</span>
+        <button type="button" class="btn btn-sm btn-primary" data-act="adopt" data-i="${i}">採納並建立調貨單</button></div>
+    </div>`;
+  }).join('')+(sg.length>3?`<div class="trk-foot">另有 ${sg.length-3} 筆建議，採納後依序顯示。</div>`:'');
+}
+
+function render(){
+  renderHeader();renderKPIs();renderAlert();renderChips();renderMatrix();renderTransfers();renderSuggestions();
+}
+function flash(key,kind){
+  ui.flash[key]=kind;
+  clearTimeout(ui.flashT);
+  ui.flashT=setTimeout(()=>{ui.flash={};},2300);
+}
+function revealRow(sku){
+  const it=item(sku);
+  const hidden=(ui.filter==='top'&&it.cat!=='top')||(ui.filter==='acc'&&it.cat!=='acc')||(ui.filter==='alert'&&status(it,ui.store)==='ok')||(ui.q&&!(it.name+' '+it.sku).toLowerCase().includes(ui.q.trim().toLowerCase()));
+  if(hidden){ui.filter='all';ui.q='';$('#q').value='';}
+}
+function scrollToRow(sku){
+  const el=document.getElementById('row-'+sku);
+  if(el) el.scrollIntoView({block:'center',behavior:reduceMotion?'auto':'smooth'});
+}
+
+/* ---------------- toast ---------------- */
+function toast(html,type,action){
+  const el=document.createElement('div');
+  el.className='toast t-'+(type||'ok');
+  el.innerHTML=`<span class="td"></span><div class="tm">${html}</div>`;
+  if(action){
+    const b=document.createElement('button');
+    b.type='button';b.className='btn btn-sm btn-primary';b.textContent=action.label;
+    b.addEventListener('click',()=>{el.remove();action.fn();});
+    el.append(b);
+  }
+  $('#toasts').append(el);
+  setTimeout(()=>el.remove(),action?8000:4500);
+}
+
+/* ---------------- modals ---------------- */
+let lastFocus=null;
+function openOv(id,focusSel){
+  lastFocus=document.activeElement;
+  $(id).hidden=false;
+  const f=$(focusSel); if(f) f.focus();
+}
+function closeOv(ov){
+  ov.hidden=true;
+  if(lastFocus&&document.body.contains(lastFocus)) lastFocus.focus();
+}
+document.querySelectorAll('.overlay').forEach(ov=>{
+  ov.addEventListener('click',e=>{if(e.target===ov||e.target.closest('[data-close]')) closeOv(ov);});
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){const ov=[...document.querySelectorAll('.overlay')].find(o=>!o.hidden); if(ov) closeOv(ov);}
+});
+
+/* 一鍵調貨 */
+const tm={sku:null,from:null,opened:0};
+function openTransfer(sku){
+  const it=item(sku), to=ui.store;
+  const src=rankSources(it,to);
+  const best=src.find(s=>s.stock>0);
+  tm.sku=sku;tm.from=best.id;tm.opened=Date.now();
+  const s=status(it,to);
+  $('#tmInfo').innerHTML=`<div><div class="n">${esc(it.name)}</div><div class="catl">${esc(specTxt(it))} · <span class="mono">${it.sku}</span> · 安全庫存 ${it.safety}</div></div>
+    <div class="to"><b>調入：${SN(to)}</b>目前 <span class="num">${it.stock[to]}</span> 件 <span class="chip ${s}">${ST_LABEL[s]}</span></div>`;
+  const nearest=src.filter(x=>x.stock>0).sort((a,b)=>a.d-b.d)[0];
+  const maxStock=Math.max(...src.map(x=>x.stock));
+  $('#tmSrcs').innerHTML=src.map(x=>{
+    const k=status(it,x.id), dis=x.stock===0;
+    const tags=[];
+    if(x.id===best.id){
+      const why=[];
+      if(x.stock===maxStock) why.push('庫存最充足');
+      if(x.slow) why.push(salesTxt(x.sales));
+      if(x.id===nearest.id) why.push('距離最近');
+      tags.push(`<span class="chip acc">建議調出店${why.length?' · '+why.join('、'):''}</span>`);
+    }else if(!dis&&x.id===nearest.id){tags.push('<span class="chip info">距離最近</span>');}
+    if(dis) tags.push('<span class="chip mute">無庫存</span>');
+    return `<label class="src${dis?' dis':''}"><input type="radio" name="tmSrc" value="${x.id}"${x.id===best.id?' checked':''}${dis?' disabled':''}>
+      <span class="nm">${SN(x.id)}${tags.join('')}</span>
+      <span class="stk"><span class="cell ${k}"><i class="dot ${k}"></i><b>${x.stock}</b></span><small>可調上限</small></span>
+      <span class="meta">${x.d} km · <span class="eta" data-d="${x.d}">${eta(x.d,'store')}</span> · 近 14 天售 ${x.sales} 件</span></label>`;
+  }).join('');
+  const need=Math.max(1,it.safety+1-it.stock[to]);
+  $('#tmQty').value=Math.min(need,best.stock);
+  $('#tmM1').checked=true;$('#tmCust').hidden=true;$('#tmCustName').value='';
+  $('#tmM1s').textContent=`貨到${SN(to)}上架或保留給顧客`;
+  updateTM();
+  openOv('#tmOv','#tmQty');
+}
+function tmMethod(){return document.querySelector('input[name="tmMethod"]:checked').value;}
+function updateTM(){
+  const it=item(tm.sku), to=ui.store, src=it.stock[tm.from];
+  const q=parseInt($('#tmQty').value,10);
+  const m=tmMethod();
+  $('#tmQty').max=src;
+  document.querySelectorAll('#tmSrcs .eta').forEach(e=>{e.textContent=eta(+e.dataset.d,m);});
+  let h;
+  if(!Number.isFinite(q)||q<1){h=`<span class="e">請輸入至少 1 件。</span>`;}
+  else if(q>src){h=`<span class="e">${SN(tm.from)}目前只有 ${src} 件，請調低數量或改選其他門市。</span>`;}
+  else{
+    const left=src-q;
+    h=`可調上限 ${src} 件 · 調出後${SN(tm.from)}剩 <b class="num">${left}</b> 件`+(left<=it.safety?` <span class="w">（將低於安全庫存 ${it.safety}）</span>`:'');
+    h+=m==='store'?`<br>入庫後${SN(to)}將有 <b class="num">${it.stock[to]+q}</b> 件`:'<br>直接出貨給顧客，不經本店入庫';
+  }
+  $('#tmHint').innerHTML=h;
+  $('#tmSubmit').disabled=!(q>=1&&q<=src);
+}
+$('#tmSrcs').addEventListener('change',e=>{if(e.target.name==='tmSrc'){tm.from=e.target.value;updateTM();}});
+$('#tmQty').addEventListener('input',updateTM);
+$('#tmMinus').addEventListener('click',()=>{$('#tmQty').value=Math.max(1,(parseInt($('#tmQty').value,10)||1)-1);updateTM();});
+$('#tmPlus').addEventListener('click',()=>{$('#tmQty').value=(parseInt($('#tmQty').value,10)||0)+1;updateTM();});
+document.querySelectorAll('input[name="tmMethod"]').forEach(r=>r.addEventListener('change',()=>{$('#tmCust').hidden=tmMethod()!=='home';updateTM();}));
+$('#tmForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const it=item(tm.sku), q=parseInt($('#tmQty').value,10);
+  if(!(q>=1&&q<=it.stock[tm.from])) return;
+  const m=tmMethod();
+  const t={id:newId(),created:'今日 '+hhmm(),sku:tm.sku,from:tm.from,to:ui.store,qty:q,method:m,customer:m==='home'?$('#tmCustName').value.trim():'',status:0,origin:'manual'};
+  S.transfers.unshift(t);
+  const secs=Math.round((Date.now()-tm.opened)/1000);
+  S.times.push(Math.min(90,Math.max(8,secs)));
+  flash(t.id,'in');
+  closeOv($('#tmOv'));
+  render();
+  toast(`已建立調貨單 <b class="mono">${t.id}</b>：${SN(t.from)} → ${m==='home'?'顧客宅配':SN(t.to)}，${esc(fullName(it))} × ${q}。等待${SN(t.from)}確認出貨。`,'ok');
+});
+
+/* 模擬售出 */
+function fillSaleVariants(){
+  const pid=$('#saleP').value;
+  const vs=S.items.filter(i=>i.pid===pid);
+  const keep=$('#saleV').value;
+  $('#saleV').innerHTML=vs.map(v=>`<option value="${v.sku}">${esc(specTxt(v))}</option>`).join('');
+  if(vs.some(v=>v.sku===keep)) $('#saleV').value=keep;
+  updateSale();
+}
+function updateSale(){
+  const it=item($('#saleV').value), st=ui.store, s=status(it,st), n=it.stock[st];
+  $('#saleSub').textContent=`選擇商品與規格，${SN(st)}庫存將減 1`;
+  $('#saleInfo').innerHTML=`<div><div class="catl">${SN(st)}目前庫存 · <span class="mono">${it.sku}</span></div><span class="cell ${s}"><i class="dot ${s}"></i><b>${n}</b></span> <span class="chip ${s}">${ST_LABEL[s]}</span></div>
+    <div class="catl" style="max-width:200px">${n===0?'本店已缺貨，無法售出。請改用一鍵調貨或宅配給顧客。':n-1===0?'售出後將歸零並亮起缺貨紅燈':n-1<=it.safety?'售出後將低於安全庫存（黃燈）':'售出後仍高於安全庫存'}</div>`;
+  $('#saleGo').disabled=n===0;
+  $('#saleGo').textContent=n===0?'本店已缺貨':'售出 1 件（庫存 −1）';
+}
+function openSale(){
+  const pids=[...new Map(S.items.map(i=>[i.pid,i.name])).entries()];
+  const keep=$('#saleP').value;
+  $('#saleP').innerHTML=pids.map(([p,n])=>`<option value="${p}">${esc(n)}（${p}）</option>`).join('');
+  if(keep&&pids.some(([p])=>p===keep)) $('#saleP').value=keep;
+  fillSaleVariants();
+  openOv('#saleOv','#saleP');
+}
+$('#saleP').addEventListener('change',fillSaleVariants);
+$('#saleV').addEventListener('change',updateSale);
+$('#saleGo').addEventListener('click',()=>{
+  const it=item($('#saleV').value), st=ui.store;
+  if(it.stock[st]<=0) return;
+  it.stock[st]-=1; it.sales[st]+=1;
+  const s=status(it,st);
+  revealRow(it.sku);
+  flash(it.sku,s==='ok'?'in':s);
+  closeOv($('#saleOv'));
+  render();
+  scrollToRow(it.sku);
+  if(s==='out'){
+    const best=rankSources(it,st).find(x=>x.stock>0);
+    if(best) toast(`<b>${SN(st)}「${esc(fullName(it))}」已缺貨。</b>${SN(best.id)}有 ${best.stock} 件（${best.d} km），可立即調貨。`,'bad',{label:'立即調貨',fn:()=>openTransfer(it.sku)});
+    else toast(`<b>${SN(st)}「${esc(fullName(it))}」已缺貨，</b>全區暫無庫存，請通知總部補貨。`,'bad');
+  }else if(s==='low'){
+    toast(`已售出 1 件。${SN(st)}「${esc(fullName(it))}」剩 ${it.stock[st]} 件，庫存偏低，該補貨了。`,'warn');
+  }else{
+    toast(`已售出 1 件。${SN(st)}「${esc(fullName(it))}」剩 ${it.stock[st]} 件。`,'ok');
+  }
+});
+
+/* ---------------- actions ---------------- */
+function advance(id){
+  const t=S.transfers.find(x=>x.id===id), it=item(t.sku);
+  if(t.status===0){
+    if(it.stock[t.from]<t.qty){
+      toast(`${SN(t.from)}「${esc(fullName(it))}」目前只剩 ${it.stock[t.from]} 件，不足 ${t.qty} 件，無法出貨。`,'bad');
+      return;
+    }
+    it.stock[t.from]-=t.qty;
+    t.status=1;
+    flash(it.sku,status(it,t.from)==='ok'?'in':status(it,t.from));
+    render();
+    toast(`<b class="mono">${t.id}</b> 已出貨：${SN(t.from)}扣除 ${t.qty} 件，${eta(dist(t.from,t.to),t.method)}。`,'info');
+  }else if(t.status===1){
+    t.status=2;
+    if(t.method==='store'){
+      it.stock[t.to]+=t.qty;
+      flash(it.sku,'in');
+      render();
+      toast(`<b class="mono">${t.id}</b> 已入庫：${SN(t.to)}「${esc(fullName(it))}」+${t.qty}，目前 ${it.stock[t.to]} 件。`,'ok');
+    }else{
+      render();
+      toast(`<b class="mono">${t.id}</b> 已送達顧客${t.customer?esc(t.customer):''}。`,'ok');
+    }
+  }
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act],[data-filter],[data-role]');
+  if(!b) return;
+  if(b.dataset.filter){ui.filter=b.dataset.filter;renderChips();renderMatrix();renderAlert();return;}
+  if(b.dataset.role){ui.role=b.dataset.role;render();return;}
+  const a=b.dataset.act;
+  if(a==='transfer') openTransfer(b.dataset.sku);
+  else if(a==='advance') advance(b.dataset.id);
+  else if(a==='showAlert'){ui.filter='alert';renderChips();renderMatrix();renderAlert();}
+  else if(a==='adopt'){
+    const x=suggestions()[+b.dataset.i]; if(!x) return;
+    const t={id:newId(),created:'今日 '+hhmm(),sku:x.it.sku,from:x.from,to:x.to,qty:x.qty,method:'store',customer:'',status:0,origin:'smart'};
+    S.transfers.unshift(t);
+    S.dismissed.push(`${x.it.sku}|${x.from}|${x.to}`);
+    flash(t.id,'in');
+    render();
+    toast(`已採納建議並建立 <b class="mono">${t.id}</b>：${SN(x.from)} → ${SN(x.to)}，${esc(fullName(x.it))} × ${x.qty}。`,'ok');
+  }
+});
+$('#q').addEventListener('input',e=>{ui.q=e.target.value;renderMatrix();});
+$('#storeSel').innerHTML=STORES.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
+$('#storeSel').addEventListener('change',e=>{ui.store=e.target.value;render();});
+$('#btnSale').addEventListener('click',openSale);
+$('#btnReset').addEventListener('click',()=>{
+  reset();$('#q').value='';
+  document.querySelectorAll('.overlay').forEach(o=>o.hidden=true);
+  $('#toasts').innerHTML='';
+  render();
+  toast('示範資料已重設：板橋店、門市店員視角，4 筆初始調貨單。','info');
+});
+
+reset();
+render();
+})();
+</script>
+
+</body></html>
